@@ -462,6 +462,13 @@ public class JobTraveler extends Application{
 	            return;
 	        }
 
+	        // Allow Backspace and Delete
+	        if (event.getCode() == KeyCode.BACK_SPACE ||
+	            event.getCode() == KeyCode.DELETE) {
+
+	            return;
+	        }
+	        
 	        // Block keyboard editing when scanner is not active
 	        if (!scannerActive[0]) {
 	            event.consume();
