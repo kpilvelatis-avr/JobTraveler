@@ -7,16 +7,32 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
-
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.UnaryOperator;
-
+import java.util.Properties;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import jakarta.mail.Authenticator;
+import jakarta.mail.Message;
+import jakarta.mail.MessagingException;
+import jakarta.mail.PasswordAuthentication;
+import jakarta.mail.Session;
+import jakarta.mail.Transport;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeBodyPart;
+import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
 import javafx.application.Application;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
@@ -42,6 +58,23 @@ public class JobTraveler extends Application{
 
 	private static final String SOURCE_CSV_PATH = "C:\\JobTraveler\\JobTravelerDay.csv";
     private static final String DESTINATION_CSV_PATH = "C:\\JobTraveler\\JobTraveler.csv";
+    private static final String WEEKLY_CSV_PATH = "C:\\JobTraveler\\JobTravelerWeekly.csv";
+
+    // SMTP configuration below are for Gmail.
+    // Change them if you use Outlook or a company mail server.
+    private static final String SMTP_HOST = "smtp-relay.gmail.com";
+    private static final String SMTP_PORT = "587";
+
+    // Set these as Windows environment variables.
+    private static final String EMAIL_USERNAME = System.getenv("AdvancedManufacturing@assabet.org");
+
+    private static final String EMAIL_PASSWORD = System.getenv("ADVManf#2026");
+
+    private static final String EMAIL_FROM = EMAIL_USERNAME;
+
+    private static final String EMAIL_TO = "dsommerville@assabet.org";
+
+    private ScheduledExecutorService weeklyEmailScheduler;
     int entriesMade=0;
     
 	public static void main(String[] args) {
@@ -420,8 +453,18 @@ public class JobTraveler extends Application{
 			
 		//display the window to the user
 		arg0.show();
+		
+		// Start the weekly email scheduler in this same application.
+		scheduleWeeklyEmail();
 	}
-
+	
+	@Override
+	public void stop() {
+	    if (weeklyEmailScheduler != null) {
+	        weeklyEmailScheduler.shutdown();
+	    }
+	}
+	
 	private void makeScannerOnly(TextField field) {
 		// TODO Auto-generated method stub
 		final String SCANNER_PREFIX = "$";
@@ -529,4 +572,202 @@ public class JobTraveler extends Application{
         }
 
     }
+	// Schedule the email for the next Friday at 3:00 PM.
+	private void scheduleWeeklyEmail() {
+	    weeklyEmailScheduler =
+	            Executors.newSingleThreadScheduledExecutor(r -> {
+	                Thread t = new Thread(r, "Weekly-CSV-Email");
+	                t.setDaemon(true);
+	                return t;
+	            });
+
+	    scheduleNextFriday();
+	}
+
+	private void scheduleNextFriday() {
+	    LocalDateTime now = LocalDateTime.now();
+
+	    LocalDate nextFriday = now.toLocalDate()
+	            .with(TemporalAdjusters.nextOrSame(DayOfWeek.FRIDAY));
+
+	    LocalDateTime nextRun =
+	            LocalDateTime.of(nextFriday, LocalTime.of(15, 0));
+
+	    // If Friday at 3 PM has already passed, wait until next Friday.
+	    if (!nextRun.isAfter(now)) {
+	        nextRun = nextRun.plusWeeks(1);
+	    }
+
+	    long delayMillis = java.time.Duration.between(
+	            now, nextRun).toMillis();
+
+	    weeklyEmailScheduler.schedule(() -> {
+	        try {
+	            sendWeeklyCsvEmail();
+	        } catch (Exception e) {
+	            System.err.println("Weekly email failed: "
+	                    + e.getMessage());
+	            e.printStackTrace();
+	        } finally {
+	            // Calculate the next Friday using the local clock.
+	            if (!weeklyEmailScheduler.isShutdown()) {
+	                scheduleNextFriday();
+	            }
+	        }
+	    }, delayMillis, TimeUnit.MILLISECONDS);
+
+	    System.out.println("Next weekly email scheduled for: "
+	            + nextRun);
+	}
+
+	private void sendWeeklyCsvEmail()
+	        throws IOException, MessagingException {
+
+	    if (EMAIL_USERNAME == null || EMAIL_USERNAME.isBlank()
+	            || EMAIL_PASSWORD == null || EMAIL_PASSWORD.isBlank()) {
+	        throw new IllegalStateException(
+	                "Set JOBTRAVELER_EMAIL and "
+	                + "JOBTRAVELER_EMAIL_PASSWORD first.");
+	    }
+
+	    if (EMAIL_TO == null || EMAIL_TO.isBlank()
+	            || EMAIL_TO.equals("recipient@example.com")) {
+	        throw new IllegalStateException(
+	                "Configure the recipient email address.");
+	    }
+
+	    File weeklyCsv = createWeeklyCsv();
+
+	    Properties props = new Properties();
+	    props.put("mail.smtp.host", SMTP_HOST);
+	    props.put("mail.smtp.port", SMTP_PORT);
+	    props.put("mail.smtp.auth", "true");
+	    props.put("mail.smtp.starttls.enable", "true");
+	    props.put("mail.smtp.starttls.required", "true");
+	    props.put("mail.smtp.connectiontimeout", "15000");
+	    props.put("mail.smtp.timeout", "15000");
+	    props.put("mail.smtp.writetimeout", "15000");
+
+	    Session session = Session.getInstance(props,
+	            new Authenticator() {
+	                @Override
+	                protected PasswordAuthentication
+	                        getPasswordAuthentication() {
+	                    return new PasswordAuthentication(
+	                            EMAIL_USERNAME, EMAIL_PASSWORD);
+	                }
+	            });
+
+	    MimeMessage message = new MimeMessage(session);
+
+	    message.setFrom(new InternetAddress(EMAIL_FROM));
+	    message.setRecipients(
+	            Message.RecipientType.TO,
+	            InternetAddress.parse(EMAIL_TO));
+
+	    message.setSubject(
+	            "Weekly Job Traveler Report - "
+	            + LocalDate.now());
+
+	    // Email body.
+	    MimeBodyPart textPart = new MimeBodyPart();
+	    textPart.setText(
+	            "Attached is the weekly Job Traveler CSV report.",
+	            "UTF-8");
+
+	    // CSV attachment.
+	    MimeBodyPart attachmentPart = new MimeBodyPart();
+	    attachmentPart.attachFile(weeklyCsv);
+	    attachmentPart.setFileName("JobTravelerWeekly.csv");
+
+	    MimeMultipart multipart = new MimeMultipart();
+	    multipart.addBodyPart(textPart);
+	    multipart.addBodyPart(attachmentPart);
+
+	    message.setContent(multipart);
+
+	    Transport.send(message);
+
+	    System.out.println(
+	            "Weekly Job Traveler email sent successfully to "
+	            + EMAIL_TO);
+	}
+
+	// Build a CSV containing only records from the current workweek.
+	private File createWeeklyCsv() throws IOException {
+
+	    Path source = Paths.get(DESTINATION_CSV_PATH);
+	    Path weekly = Paths.get(WEEKLY_CSV_PATH);
+
+	    if (!Files.exists(source)) {
+	        throw new IOException(
+	                "Source CSV does not exist: " + source);
+	    }
+
+	    LocalDate today = LocalDate.now();
+
+	    LocalDate monday = today.with(
+	            TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+
+	    LocalDateTime weekStart = monday.atStartOfDay();
+	    LocalDateTime cutoff = LocalDateTime.now();
+
+	    List<String> lines = Files.readAllLines(
+	            source, StandardCharsets.UTF_8);
+
+	    if (lines.isEmpty()) {
+	        throw new IOException("Source CSV is empty.");
+	    }
+
+	    List<String> weeklyLines = new ArrayList<>();
+
+	    // Preserve the original CSV header.
+	    weeklyLines.add(lines.get(0));
+
+	    DateTimeFormatter formatter =
+	            DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
+
+	    for (int i = 1; i < lines.size(); i++) {
+	        String line = lines.get(i);
+
+	        if (line.trim().isEmpty()) {
+	            continue;
+	        }
+
+	        // Your existing CSV stores Time in in column zero.
+	        String[] columns = line.split(",", -1);
+
+	        if (columns.length < 8) {
+	            System.err.println(
+	                    "Skipping malformed CSV row " + (i + 1));
+	            continue;
+	        }
+
+	        String timeIn = columns[0].trim();
+
+	        // Ignore rows without a valid Time in date.
+	        try {
+	            LocalDateTime recordTime =
+	                    LocalDateTime.parse(timeIn, formatter);
+
+	            if (!recordTime.isBefore(weekStart)
+	                    && !recordTime.isAfter(cutoff)) {
+	                weeklyLines.add(line);
+	            }
+
+	        } catch (java.time.format.DateTimeParseException e) {
+	            System.err.println(
+	                    "Skipping row with invalid date at line "
+	                    + (i + 1) + ": " + timeIn);
+	        }
+	    }
+
+	    Files.write(weekly, weeklyLines, StandardCharsets.UTF_8);
+
+	    System.out.println("Weekly CSV created: " + weekly);
+	    System.out.println("Weekly records: "
+	            + (weeklyLines.size() - 1));
+
+	    return weekly.toFile();
+	}
 }
