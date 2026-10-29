@@ -239,7 +239,7 @@ public class JobTraveler extends Application{
 	    	LocalDateTime myDateObj = LocalDateTime.now();
 
 	    	//format the date and time to something nice to look at 
-	        DateTimeFormatter myFormatObj = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss");
+	        DateTimeFormatter myFormatObj = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
 	        String formattedDate = myDateObj.format(myFormatObj);
 	        //get selected radio button
 	        
