@@ -63,7 +63,7 @@ public class JobTraveler extends Application{
     // SMTP configuration below are for Gmail.
     // Change them if you use Outlook or a company mail server.
     private static final String SMTP_HOST = "smtp-relay.gmail.com";
-    private static final String SMTP_PORT = "587";
+    private static final String SMTP_PORT = "465";//587 didn't work
 
     // Set these as Windows environment variables.
     private static final String EMAIL_USERNAME = System.getenv("AdvancedManufacturing@assabet.org");
