@@ -63,7 +63,7 @@ public class JobTraveler extends Application{
     // SMTP configuration below are for Gmail.
     // Change them if you use Outlook or a company mail server.
     private static final String SMTP_HOST = "smtp-relay.gmail.com";
-    private static final String SMTP_PORT = "465";//587 didn't work
+    private static final String SMTP_PORT = "25";//587 didn't work 465 didn't work either
 
     // Set these as Windows environment variables.
     private static final String EMAIL_USERNAME = System.getenv("AdvancedManufacturing@assabet.org");
@@ -153,7 +153,7 @@ public class JobTraveler extends Application{
 		}));
 		
 		ChoiceBox<String> machineType = new ChoiceBox<>();
-		machineType.getItems().addAll("HL","HM","TL","TM","UL", "DT");
+		machineType.getItems().addAll("HL","HM","TL","TM","UL", "DT", "CMM");
 		ChoiceBox<Integer> machine = new ChoiceBox<>();
 		RadioButton inButton = new RadioButton("in");
 		RadioButton outButton = new RadioButton("out");
@@ -203,6 +203,9 @@ public class JobTraveler extends Application{
 		            
 		        case "DT":
 		            machine.getItems().addAll(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16);
+		            break;
+		        case "CMM":
+		            machine.getItems().addAll(1);
 		            break;
 		    }
 		});
